@@ -1,14 +1,14 @@
-"""NumPy ports of the MONAI 1.4.0 transforms in the pinned endoscopic tool bundle.
+"""Ports of the MONAI 1.4.0 transforms in the pinned endoscopic tool bundle.
 
 The bundle's ``configs/inference.json`` (revision f0416a2, pinned in
 ``specification.json``) reads an RGB frame with MONAI's PIL reader, moves channels
 first, resizes to 736 x 480 bilinearly, rescales intensities to [0, 1], and after the
 network resizes the logits back, takes the argmax and saves the tool channel as an
 8-bit PNG scaled by 255. These functions reproduce those steps without Torch or
-MONAI. Bilinear resizing follows ``torch.nn.functional.interpolate``
-(``align_corners=False``, no antialiasing) in float32. It emulates the fused
-multiply-adds of the Torch CPU build used to record the test fixtures (darwin-arm64);
-on that build the tests observe zero error, but other builds may round differently.
+MONAI. Bilinear resizing reproduces ``torch.nn.functional.interpolate``
+(``align_corners=False``, no antialiasing) in float32 using a single-pass Metal
+kernel with ``metal::fma`` (``math_mode="safe"``); on the pinned darwin-arm64 build
+the tests observe zero error against recorded fixtures.
 
 Axis convention: the bundle's PIL reader and channel-first transform produce
 ``(channel, width, height)`` arrays, so the "spatial" axes of every array here are
@@ -18,12 +18,13 @@ network input follow that order.
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import numpy.typing as npt
-
-from flexible_unet_mlx._typing import IntArray
+from medmlx_core.typing import MetalKernel, MlxRuntime
 
 type Float32Array = npt.NDArray[np.float32]
 
@@ -61,6 +62,76 @@ def read_rgb(path: Path) -> Float32Array:
     return np.moveaxis(data.astype(np.float32), -1, 0)
 
 
+_BILINEAR_2D = r"""
+#pragma clang fp contract(off)
+const uint C = dims[0], IH = dims[1], IW = dims[2], OH = dims[3], OW = dims[4];
+const uint i = thread_position_in_grid.x;
+if (i >= C * OH * OW) return;
+const uint ox = i % OW;
+const uint oy = (i / OW) % OH;
+const uint c = i / (OH * OW);
+
+uint r0, r1;
+float rl, rh;
+if (IH == 1u) {
+    r0 = r1 = 0u;
+    rl = 1.0f;
+    rh = 0.0f;
+} else if (IH == OH) {
+    r0 = r1 = oy;
+    rl = 1.0f;
+    rh = 0.0f;
+} else {
+    const float src_y = metal::max(
+        metal::fma(float(IH) / float(OH), float(oy) + 0.5f, -0.5f), 0.0f
+    );
+    r0 = min(uint(metal::floor(src_y)), IH - 1u);
+    r1 = r0 + (r0 < IH - 1u ? 1u : 0u);
+    rh = clamp(src_y - float(r0), 0.0f, 1.0f);
+    rl = 1.0f - rh;
+}
+
+uint c0, c1;
+float cl, ch;
+if (IW == 1u) {
+    c0 = c1 = 0u;
+    cl = 1.0f;
+    ch = 0.0f;
+} else if (IW == OW) {
+    c0 = c1 = ox;
+    cl = 1.0f;
+    ch = 0.0f;
+} else {
+    const float src_x = metal::max(
+        metal::fma(float(IW) / float(OW), float(ox) + 0.5f, -0.5f), 0.0f
+    );
+    c0 = min(uint(metal::floor(src_x)), IW - 1u);
+    c1 = c0 + (c0 < IW - 1u ? 1u : 0u);
+    ch = clamp(src_x - float(c0), 0.0f, 1.0f);
+    cl = 1.0f - ch;
+}
+
+const uint base = c * IH * IW;
+const uint row_off0 = base + r0 * IW;
+const uint row_off1 = base + r1 * IW;
+const float top = metal::fma(inp[row_off0 + c0], cl, inp[row_off0 + c1] * ch);
+const float bot = metal::fma(inp[row_off1 + c0], cl, inp[row_off1 + c1] * ch);
+out[i] = metal::fma(top, rl, bot * rh);
+"""
+
+
+@cache
+def _bilinear_kernel(mx: MlxRuntime) -> MetalKernel:
+    """Build (once per runtime) the FP32 Metal bilinear resize kernel."""
+    return mx.fast.metal_kernel(
+        name="flexible_unet_bilinear_2d",
+        input_names=["inp", "dims"],
+        output_names=["out"],
+        source=_BILINEAR_2D,
+        compile_options={"math_mode": "safe"},
+    )
+
+
 def resize_bilinear(data: Float32Array, size: tuple[int, int]) -> Float32Array:
     """``Resize(size, mode="bilinear")``: Torch's ``interpolate`` on float32 channels.
 
@@ -73,15 +144,40 @@ def resize_bilinear(data: Float32Array, size: tuple[int, int]) -> Float32Array:
     Returns:
         A new float32 array of shape ``(C, size[0], size[1])``; a copy when the size
         is unchanged.
+
+    Raises:
+        ValueError: ``data`` is not rank-3, ``size`` is not length 2, any dimension
+            is non-positive, or the tensor size exceeds 32-bit Metal indexing.
     """
-    if tuple(data.shape[1:]) == tuple(size):
+    if data.ndim != 3:
+        raise ValueError("resize_bilinear expects (C, n0, n1) input")
+    if len(size) != 2:
+        raise ValueError("resize_bilinear expects (n0, n1) output size")
+    channels, in_h, in_w = (int(dim) for dim in data.shape)
+    out_h, out_w = int(size[0]), int(size[1])
+    if min(channels, in_h, in_w, out_h, out_w) < 1:
+        raise ValueError("resize_bilinear requires positive dimensions")
+    if (in_h, in_w) == (out_h, out_w):
         return data.astype(np.float32, copy=True)
-    row0, row1, row_low, row_high = _linear_indices(data.shape[1], size[0])
-    col0, col1, col_low, col_high = _linear_indices(data.shape[2], size[1])
-    low, high = data[:, row0], data[:, row1]
-    top = _combine(low[:, :, col0], col_low, low[:, :, col1], col_high)
-    bottom = _combine(high[:, :, col0], col_low, high[:, :, col1], col_high)
-    return _combine(top, row_low[:, None], bottom, row_high[:, None])
+    total = channels * out_h * out_w
+    if channels * in_h * in_w > 2**31 - 1 or total > 2**31 - 1:
+        raise ValueError("resize_bilinear dimensions exceed 32-bit Metal indexing")
+
+    from medmlx_core.runtime import import_mlx
+
+    mx = cast(MlxRuntime, import_mlx())
+    inp = mx.array(np.ascontiguousarray(data, dtype=np.float32))
+    dims = mx.array([channels, in_h, in_w, out_h, out_w], dtype=mx.uint32)
+    out = _bilinear_kernel(mx)(
+        inputs=[inp, dims],
+        grid=(total, 1, 1),
+        threadgroup=(256, 1, 1),
+        output_shapes=[(channels, out_h, out_w)],
+        output_dtypes=[mx.float32],
+        stream=mx.gpu,
+    )[0]
+    mx.eval(out)
+    return cast(Float32Array, np.asarray(out))
 
 
 def scale_intensity(data: Float32Array) -> Float32Array:
@@ -140,63 +236,3 @@ def write_png(path: Path, mask: npt.NDArray[np.bool_]) -> None:
     pixels = np.ascontiguousarray(mask.T, dtype=np.uint8)
     pixels *= np.uint8(255)
     Image.fromarray(pixels, mode="L").save(path, format="PNG")
-
-
-def _fma(
-    left: Float32Array | np.float32,
-    right: Float32Array | np.float32,
-    addend: Float32Array | np.float32,
-) -> Float32Array:
-    """Emulate a float32 fused multiply-add, ``left * right + addend``.
-
-    The product of two float32 values is exact in float64. The float64 sum is then
-    rounded to float32. That is two roundings, so in rare double-rounding cases it can
-    differ from a hardware fma, which rounds once.
-    """
-    return (
-        np.asarray(left, np.float64) * np.asarray(right, np.float64)
-        + np.asarray(addend, np.float64)
-    ).astype(np.float32)
-
-
-def _combine(
-    first: Float32Array,
-    first_weight: Float32Array,
-    second: Float32Array,
-    second_weight: Float32Array,
-) -> Float32Array:
-    """ATen's ``t0 * w0 + t1 * w1``, compiled as ``fma(t0, w0, t1 * w1)``.
-
-    This form reproduces the rounding of the darwin-arm64 Torch build used to record
-    the fixtures; it is not guaranteed for other builds.
-    """
-    return _fma(first, first_weight, (second * second_weight).astype(np.float32))
-
-
-def _linear_indices(
-    input_size: int,
-    output_size: int,
-) -> tuple[IntArray, IntArray, Float32Array, Float32Array]:
-    """``compute_source_index_and_lambda`` for ``align_corners=False``.
-
-    Returns:
-        ``(low, high, low_weight, high_weight)`` for each of ``output_size`` output
-        positions: source indices into the input axis (int64) and the float32
-        interpolation weights, which sum to one. Source coordinates are
-        ``(i + 0.5) * input_size / output_size - 0.5``, clamped to be non-negative and
-        with ``high`` clamped to the last input index.
-    """
-    if input_size == output_size:
-        index = np.arange(output_size)
-        return index, index, np.ones(output_size, np.float32), np.zeros(output_size, np.float32)
-    scale = np.float32(input_size) / np.float32(output_size)
-    source = _fma(
-        scale, np.arange(output_size, dtype=np.float32) + np.float32(0.5), np.float32(-0.5)
-    )
-    source = np.where(source < 0, np.float32(0.0), source).astype(np.float32)
-    low = np.minimum(np.floor(source).astype(np.int64), input_size - 1)
-    high_weight = np.minimum(
-        np.maximum(source - low.astype(np.float32), np.float32(0.0)), np.float32(1.0)
-    ).astype(np.float32)
-    high = low + (low < input_size - 1)
-    return low, high, (np.float32(1.0) - high_weight).astype(np.float32), high_weight

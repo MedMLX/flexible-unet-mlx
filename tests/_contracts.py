@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol, Self, TypedDict
+from typing import TYPE_CHECKING, Protocol, Self, TypedDict
 
 from flexible_unet_mlx._typing import Bundle, HostArray, Upstream
+
+if TYPE_CHECKING:
+    from torch import Tensor
 
 
 class ValuesDescription(TypedDict):
@@ -60,4 +63,10 @@ class SafetensorsApi(Protocol):
         metadata: dict[str, str] | None = None,
     ) -> None:
         """Write named host tensors to a safetensors file."""
+        ...
+
+
+class TorchApi(Protocol):
+    def from_numpy(self, ndarray: HostArray) -> Tensor:
+        """Create a Torch tensor sharing memory with a NumPy array."""
         ...

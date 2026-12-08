@@ -1,8 +1,7 @@
-"""FP32 Metal fusions for the pinned FlexibleUNet encoder and decoder.
+"""FP32 Metal depthwise fusion for the pinned FlexibleUNet encoder.
 
 Depthwise convolution consumes Torch-layout weights and applies inference batch
-normalization before SiLU. Decoder resize writes skip channels first, matching
-MONAI's concatenation order. Neither operation changes the model's precision.
+normalization before SiLU without changing the model's precision.
 """
 
 from __future__ import annotations
@@ -37,40 +36,25 @@ float v = (acc - mean[c]) * scale[c] + beta[c];
 out[i] = v / (1.0f + metal::exp(-v));
 """
 
-_RESIZE = """
-uint i = thread_position_in_grid.x;
-if (i >= N * H * W * 4 * (CI + CS)) return;
-uint c = i % (CI + CS);
-uint pixel = i / (CI + CS);
-if (c < CS) {
-    out[i] = skip[pixel * CS + c];
-} else {
-    uint ox = pixel % (2 * W);
-    uint oy = (pixel / (2 * W)) % (2 * H);
-    uint n = pixel / (4 * H * W);
-    out[i] = inp[((n * H + oy / 2) * W + ox / 2) * CI + c - CS];
-}
-"""
-
 
 @cache
-def _kernel(mx: MlxRuntime, depthwise: bool) -> MetalKernel:
-    """Build (once per runtime) the depthwise+BN+SiLU kernel or the resize+concat kernel.
+def _kernel(mx: MlxRuntime) -> MetalKernel:
+    """Build (once per runtime) the depthwise+BN+SiLU kernel.
 
     ``math_mode="safe"`` avoids fast-math approximations so ``exp`` and the fused
     multiply-adds stay at full FP32 accuracy.
     """
     return mx.fast.metal_kernel(
-        name="flexible_unet_depthwise_bn_silu" if depthwise else "flexible_unet_resize_concat",
-        input_names=["inp", "weight", "mean", "scale", "beta"] if depthwise else ["inp", "skip"],
+        name="flexible_unet_depthwise_bn_silu",
+        input_names=["inp", "weight", "mean", "scale", "beta"],
         output_names=["out"],
-        source=_DEPTHWISE if depthwise else _RESIZE,
+        source=_DEPTHWISE,
         compile_options={"math_mode": "safe"},
     )
 
 
 def _count(shape: tuple[int, ...]) -> int:
-    """Element count of ``shape``; the kernels index with 32-bit ``uint``/``int``."""
+    """Element count of ``shape``; the kernel indexes with 32-bit ``uint``/``int``."""
     count = prod(shape)
     if min(shape) < 1 or count > 2**31 - 1:
         raise ValueError("FlexibleUNet fusion requires positive dimensions within Metal limits")
@@ -112,39 +96,10 @@ def depthwise_bn_silu(
     count = _count(shape)
     _count(tuple(x.shape))
     _count(tuple(weight.shape))
-    return _kernel(mx, True)(
+    return _kernel(mx)(
         inputs=[x, weight, mean, scale, beta],
         template=list(dict(N=n, H=h, W=w, C=c, OH=shape[1], OW=shape[2],
                            K=k, S=stride, PT=top, PL=left).items()),
-        grid=(count, 1, 1),
-        threadgroup=(256, 1, 1),
-        output_shapes=[shape],
-        output_dtypes=[mx.float32],
-        stream=mx.gpu,
-    )[0]
-
-
-def nearest2x_concat(x: Array, skip: Array | None, *, mx: MlxRuntime) -> Array:
-    """Write NHWC nearest 2x resize and optional skip-first concatenation in one pass.
-
-    The skip must share the input batch and have doubled spatial dimensions.
-    Inputs must be FP32 with positive dimensions; invalid shapes fail before Metal.
-    """
-    if x.ndim != 4 or (skip is not None and skip.ndim != 4):
-        raise ValueError("Decoder fusion requires rank-four NHWC tensors")
-    if x.dtype != mx.float32 or (skip is not None and skip.dtype != mx.float32):
-        raise TypeError("Decoder fusion requires float32 tensors")
-    n, h, w, ci = x.shape
-    cs = 0 if skip is None else skip.shape[-1]
-    if skip is not None and (skip.shape[:3] != (n, 2 * h, 2 * w) or cs < 1):
-        raise ValueError("Decoder skip must match the batch and doubled spatial dimensions")
-    _count(tuple(x.shape))
-    shape = (n, 2 * h, 2 * w, ci + cs)
-    count = _count(shape)
-    # With CS=0 the shader never reads skip; reuse x instead of allocating a dummy buffer.
-    return _kernel(mx, False)(
-        inputs=[x, x if skip is None else skip],
-        template=list(dict(N=n, H=h, W=w, CI=ci, CS=cs).items()),
         grid=(count, 1, 1),
         threadgroup=(256, 1, 1),
         output_shapes=[shape],

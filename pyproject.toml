@@ -37,7 +37,7 @@ keywords = [
   "monai",
 ]
 dependencies = [
-  "medmlx-core>=0.3.2,<0.4",
+  "medmlx-core>=0.3.5,<0.4",
   "mlx==0.32.5; platform_system == 'Darwin' and platform_machine == 'arm64'",
   "numpy>=2.0,<3",
   "Pillow>=13,<14",
@@ -56,6 +56,7 @@ flexible-unet = "flexible_unet_mlx.medmlx:MODEL"
 
 [project.optional-dependencies]
 dev = [
+  "hypothesis>=6.140,<7",
   "pyright==1.1.414",
   "pytest>=8.4,<10",
   "ruff>=0.13,<1",

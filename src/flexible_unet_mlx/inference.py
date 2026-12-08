@@ -9,7 +9,6 @@ from medmlx_core.errors import InvalidInputError
 
 from flexible_unet_mlx._typing import FloatArray, HostArray
 from flexible_unet_mlx.network import FlexibleUNet
-from flexible_unet_mlx.runtime import require_metal
 
 
 def forward_patch(network: FlexibleUNet, values: HostArray) -> FloatArray:
@@ -38,7 +37,6 @@ def forward_patch(network: FlexibleUNet, values: HostArray) -> FloatArray:
     if values.dtype != np.float32 or not np.isfinite(values).all():
         raise InvalidInputError("Network input must be finite float32")
     mx = network.mx
-    require_metal(mx)
     result = network(mx.array(values))
     # MLX is lazy: force the graph to run, and wait for the GPU, before reading back.
     mx.eval(result)

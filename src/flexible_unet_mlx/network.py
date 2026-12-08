@@ -6,15 +6,26 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from medmlx_core.channel_last import ChannelLastGraph
+from medmlx_core.errors import AssetNotReadyError, MissingDependencyError
+from medmlx_core.runtime import require_mlx_device
 from medmlx_core.typing import MlxRuntime
+from medmlx_core.upsample import upsample_concat2d
 
-from flexible_unet_mlx._kernels import depthwise_bn_silu, nearest2x_concat
+from flexible_unet_mlx._kernels import depthwise_bn_silu
 from flexible_unet_mlx._typing import Block
-from flexible_unet_mlx.runtime import require_metal
 from flexible_unet_mlx.specification import specification
 
 if TYPE_CHECKING:
     from mlx.core import array as NativeArray
+
+
+def _require_gpu_default(mx: MlxRuntime) -> None:
+    """Require Metal to be available and MLX's active default device."""
+    if not mx.metal.is_available() or mx.default_device().type != mx.gpu:
+        raise MissingDependencyError(
+            "flexible-unet-mlx requires an available Metal GPU as the MLX default device",
+            hint="Initialize MLX with medmlx_core.import_mlx() on an Apple Silicon Mac.",
+        )
 
 
 class FlexibleUNet(ChannelLastGraph):
@@ -58,7 +69,8 @@ class FlexibleUNet(ChannelLastGraph):
 
         Weight names and shapes are not checked here; ``load_network`` validates them.
         """
-        require_metal(mx)
+        require_mlx_device("mlx")
+        _require_gpu_default(mx)
         super().__init__(dict(weights), mx=mx)
         self._convolutions: dict[str, NativeArray] = {}
         self._scales: dict[str, NativeArray] = {}
@@ -74,11 +86,18 @@ class FlexibleUNet(ChannelLastGraph):
                 self._convolutions[name.removesuffix(".weight")] = kernel
                 weights[name] = self.mx.transpose(kernel, (0, 3, 1, 2))
         self.w = weights
+        var_items = [(name, w) for name, w in self.w.items() if name.endswith(".running_var")]
+        for name, w in var_items:
+            if bool(self.mx.any(w < 0).item()):
+                raise AssetNotReadyError(
+                    f"FlexibleUNet tensor {name} must be non-negative",
+                    reason=f"invalid {name}",
+                )
         self._scales = {
             name.removesuffix(".running_var"): (
                 self.w[name.removesuffix(".running_var") + ".weight"] * self.mx.rsqrt(w + 1e-3)
             )
-            for name, w in self.w.items() if name.endswith(".running_var")
+            for name, w in var_items
         }
         self.mx.eval(self._convolutions, self._scales, weights)
         return self.mx.compile(self._forward)
@@ -141,7 +160,7 @@ class FlexibleUNet(ChannelLastGraph):
             MissingDependencyError: Metal is no longer the default device.
             ValueError: ``x`` is not float32 of shape ``(B, 3, 736, 480)`` with ``B >= 1``.
         """
-        require_metal(self.mx)
+        _require_gpu_default(self.mx)
         self.require_input(x, (3, 736, 480))
         if self._compiled is None:
             self._compiled = self._prepare()
@@ -167,7 +186,13 @@ class FlexibleUNet(ChannelLastGraph):
         # first four concatenate the next-shallower skip feature (skip first, then the
         # upsampled tensor); the last runs at full resolution without a skip.
         for level in range(5):
-            y = nearest2x_concat(y, features[-level - 2] if level < 4 else None, mx=self.mx)
+            y = upsample_concat2d(
+                y,
+                features[-level - 2] if level < 4 else None,
+                mode="nearest",
+                skip_first=True,
+                mx=self.mx,
+            )
             for conv in range(2):
                 name = f"decoder.blocks.{level}.convs.conv_{conv}"
                 y = self.relu(self._bn(self.conv(y, f"{name}.conv", padding=1), f"{name}.adn.N"))

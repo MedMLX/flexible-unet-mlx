@@ -11,7 +11,6 @@ from medmlx_core.outputs import RunResult as _RunResult
 type HostArray = npt.NDArray[np.generic]
 type FloatArray = npt.NDArray[np.float32]
 type BoolArray = npt.NDArray[np.bool_]
-type IntArray = npt.NDArray[np.int64]
 
 
 class Parameter(TypedDict):
