@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import cast
 
 from medmlx_core.errors import InvalidInputError
-from medmlx_core.runtime import import_mlx, require_mlx_device
+from medmlx_core.runtime import import_mlx
 from medmlx_core.typing import MlxRuntime
 from medmlx_core.weights import load_tensors
 
@@ -30,7 +30,6 @@ def load_network(weights_path: Path) -> FlexibleUNet:
     """
     if weights_path.suffix != ".safetensors":
         raise InvalidInputError("Native FlexibleUNet weights must use the .safetensors suffix")
-    require_mlx_device("mlx")
     mx = cast(MlxRuntime, import_mlx())
     shapes = {
         name: tuple(spec["shape"])

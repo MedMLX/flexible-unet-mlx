@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from medmlx_core.channel_last import ChannelLastGraph
 from medmlx_core.errors import AssetNotReadyError, MissingDependencyError
-from medmlx_core.runtime import require_mlx_device
+from medmlx_core.runtime import import_mlx
 from medmlx_core.typing import MlxRuntime
 from medmlx_core.upsample import upsample_concat2d
 
@@ -69,8 +69,8 @@ class FlexibleUNet(ChannelLastGraph):
 
         Weight names and shapes are not checked here; ``load_network`` validates them.
         """
-        require_mlx_device("mlx")
         _require_gpu_default(mx)
+        import_mlx()
         super().__init__(dict(weights), mx=mx)
         self._convolutions: dict[str, NativeArray] = {}
         self._scales: dict[str, NativeArray] = {}
@@ -87,12 +87,13 @@ class FlexibleUNet(ChannelLastGraph):
                 weights[name] = self.mx.transpose(kernel, (0, 3, 1, 2))
         self.w = weights
         var_items = [(name, w) for name, w in self.w.items() if name.endswith(".running_var")]
-        for name, w in var_items:
-            if bool(self.mx.any(w < 0).item()):
-                raise AssetNotReadyError(
-                    f"FlexibleUNet tensor {name} must be non-negative",
-                    reason=f"invalid {name}",
-                )
+        invalid_variances = self.mx.stack([self.mx.any(w < 0) for _, w in var_items])
+        if bool(self.mx.any(invalid_variances).item()):
+            name = var_items[cast(int, self.mx.argmax(invalid_variances).item())][0]
+            raise AssetNotReadyError(
+                f"FlexibleUNet tensor {name} must be non-negative",
+                reason=f"invalid {name}",
+            )
         self._scales = {
             name.removesuffix(".running_var"): (
                 self.w[name.removesuffix(".running_var") + ".weight"] * self.mx.rsqrt(w + 1e-3)
