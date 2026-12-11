@@ -1,16 +1,18 @@
 <div align="center">
 
-# flexible-unet-mlx
+# FlexibleUNet
 
 Segment surgical tools in RGB endoscopy frames with FlexibleUNet and native MLX.
 
-[![PyPI](https://img.shields.io/pypi/v/flexible-unet-mlx)](https://pypi.org/project/flexible-unet-mlx/)
-[![Python](https://img.shields.io/pypi/pyversions/flexible-unet-mlx)](https://pypi.org/project/flexible-unet-mlx/)
+[![PyPI](https://img.shields.io/pypi/v/flexible-unet-mlx?color=555555)](https://pypi.org/project/flexible-unet-mlx/)
+[![Python](https://img.shields.io/pypi/pyversions/flexible-unet-mlx?color=555555)](https://pypi.org/project/flexible-unet-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/flexible-unet-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.1/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-555555)](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.1/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
-[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx)
+[![Hugging Face](https://img.shields.io/badge/Hugging_Face-weights-555555)](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-runtime-A51C30)](https://github.com/MedMLX/medmlx)
+
+[Model guide](https://medmlx.org/models/flexible-unet-mlx/) · [Weights](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx) · [Original model](https://github.com/Project-MONAI/model-zoo)
 
 <img src="https://raw.githubusercontent.com/MedMLX/flexible-unet-mlx/main/docs/example.jpg" alt="Endoscopy frame and the predicted surgical instrument mask with the reference outline" width="100%">
 
