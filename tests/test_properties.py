@@ -146,6 +146,17 @@ def test_write_png_encodes_transposed_0_255_mask(height: int, width: int, seed: 
             np.testing.assert_array_equal(pixels, mask.T.astype(np.uint8) * np.uint8(255))
 
 
+@given(data=_logit_grids(), height=st.integers(1, 32), width=st.integers(1, 32))
+@settings(max_examples=80, deadline=None)
+def test_restored_tool_mask_matches_resized_logits(
+    mx: MlxRuntime, data: FloatArray, height: int, width: int
+) -> None:
+    """Check fused interpolation at nonfinite values, ties, and degenerate axes."""
+    size = (height, width)
+    expected = transforms.resize_bilinear(data, size).argmax(axis=0) == 1
+    np.testing.assert_array_equal(medmlx.postprocess(data, size), expected, strict=True)
+
+
 @given(case=_resize_inputs())
 @settings(max_examples=60, deadline=None)
 def test_resize_bilinear_bounds_and_torch_parity(

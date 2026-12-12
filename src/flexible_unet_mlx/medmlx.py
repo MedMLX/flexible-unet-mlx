@@ -225,8 +225,7 @@ def postprocess(logits: FloatArray, size: tuple[int, ...]) -> BoolArray:
     Returns:
         Boolean ``(width, height)`` mask, true where the tool channel wins the argmax.
     """
-    restored = transforms.resize_bilinear(logits, (int(size[0]), int(size[1])))
-    return transforms.tool_mask(restored)
+    return transforms.resize_tool_mask(logits, (int(size[0]), int(size[1])))
 
 
 def _predict(network: FlexibleUNet, image: FloatArray) -> tuple[FloatArray, str]:

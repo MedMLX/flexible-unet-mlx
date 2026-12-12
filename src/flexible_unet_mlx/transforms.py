@@ -26,6 +26,8 @@ import numpy as np
 import numpy.typing as npt
 from medmlx_core.typing import MetalKernel, MlxRuntime
 
+from flexible_unet_mlx._typing import BoolArray, HostArray
+
 type Float32Array = npt.NDArray[np.float32]
 
 # The bundle's Resized(spatial_size=[736, 480]) on the reader's (width, height) axes:
@@ -59,17 +61,16 @@ def read_rgb(path: Path) -> Float32Array:
             data = np.moveaxis(np.asarray(image), 0, 1)
     except (OSError, UnidentifiedImageError) as error:
         raise InvalidInputError(f"Unreadable image: {path}") from error
-    return np.moveaxis(data.astype(np.float32), -1, 0)
+    return np.ascontiguousarray(np.moveaxis(data, -1, 0), dtype=np.float32)
 
 
 _BILINEAR_2D = r"""
 #pragma clang fp contract(off)
 const uint C = dims[0], IH = dims[1], IW = dims[2], OH = dims[3], OW = dims[4];
 const uint i = thread_position_in_grid.x;
-if (i >= C * OH * OW) return;
+if (i >= (MASK ? 1u : C) * OH * OW) return;
 const uint ox = i % OW;
 const uint oy = (i / OW) % OH;
-const uint c = i / (OH * OW);
 
 uint r0, r1;
 float rl, rh;
@@ -111,12 +112,22 @@ if (IW == 1u) {
     cl = 1.0f - ch;
 }
 
-const uint base = c * IH * IW;
-const uint row_off0 = base + r0 * IW;
-const uint row_off1 = base + r1 * IW;
-const float top = metal::fma(inp[row_off0 + c0], cl, inp[row_off0 + c1] * ch);
-const float bot = metal::fma(inp[row_off1 + c0], cl, inp[row_off1 + c1] * ch);
-out[i] = metal::fma(top, rl, bot * rh);
+auto interpolate = [&](uint c) -> float {
+    const uint base = c * IH * IW;
+    const uint row_off0 = base + r0 * IW;
+    const uint row_off1 = base + r1 * IW;
+    const float top = metal::fma(inp[row_off0 + c0], cl, inp[row_off0 + c1] * ch);
+    const float bot = metal::fma(inp[row_off1 + c0], cl, inp[row_off1 + c1] * ch);
+    return metal::fma(top, rl, bot * rh);
+};
+if constexpr (MASK) {
+    const float background = interpolate(0);
+    const float tool = interpolate(1);
+    // Match the first maximum, including NumPy's first-NaN rule.
+    out[i] = tool > background || (metal::isnan(tool) && !metal::isnan(background));
+} else {
+    out[i] = interpolate(i / (OH * OW));
+}
 """
 
 
@@ -149,6 +160,18 @@ def resize_bilinear(data: Float32Array, size: tuple[int, int]) -> Float32Array:
         ValueError: ``data`` is not rank-3, ``size`` is not length 2, any dimension
             is non-positive, or the tensor size exceeds 32-bit Metal indexing.
     """
+    return cast(Float32Array, _resize(data, size, mask=False))
+
+
+def resize_tool_mask(logits: Float32Array, size: tuple[int, int]) -> BoolArray:
+    """Interpolate both classes per pixel without storing a full-resolution logits pair."""
+    if logits.ndim != 3 or logits.shape[0] != 2:
+        raise ValueError("tool_mask expects (2, n0, n1) logits")
+    return cast(BoolArray, _resize(logits, size, mask=True))
+
+
+def _resize(data: Float32Array, size: tuple[int, int], *, mask: bool) -> HostArray:
+    """Run the same bilinear arithmetic for input frames and restored class scores."""
     if data.ndim != 3:
         raise ValueError("resize_bilinear expects (C, n0, n1) input")
     if len(size) != 2:
@@ -158,6 +181,8 @@ def resize_bilinear(data: Float32Array, size: tuple[int, int]) -> Float32Array:
     if min(channels, in_h, in_w, out_h, out_w) < 1:
         raise ValueError("resize_bilinear requires positive dimensions")
     if (in_h, in_w) == (out_h, out_w):
+        if mask:
+            return tool_mask(data.astype(np.float32, copy=False))
         return data.astype(np.float32, copy=True)
     total = channels * out_h * out_w
     if channels * in_h * in_w > 2**31 - 1 or total > 2**31 - 1:
@@ -168,16 +193,18 @@ def resize_bilinear(data: Float32Array, size: tuple[int, int]) -> Float32Array:
     mx = cast(MlxRuntime, import_mlx())
     inp = mx.array(np.ascontiguousarray(data, dtype=np.float32))
     dims = mx.array([channels, in_h, in_w, out_h, out_w], dtype=mx.uint32)
+    shape = (out_h, out_w) if mask else (channels, out_h, out_w)
     out = _bilinear_kernel(mx)(
         inputs=[inp, dims],
-        grid=(total, 1, 1),
+        template=[("MASK", mask)],
+        grid=(out_h * out_w if mask else total, 1, 1),
         threadgroup=(256, 1, 1),
-        output_shapes=[(channels, out_h, out_w)],
-        output_dtypes=[mx.float32],
+        output_shapes=[shape],
+        output_dtypes=[mx.bool_ if mask else mx.float32],
         stream=mx.gpu,
     )[0]
     mx.eval(out)
-    return cast(Float32Array, np.asarray(out))
+    return cast(HostArray, np.asarray(out))
 
 
 def scale_intensity(data: Float32Array) -> Float32Array:
@@ -189,11 +216,12 @@ def scale_intensity(data: Float32Array) -> Float32Array:
     """
     low, high = data.min(), data.max()
     if low == high:
-        return (data * np.float32(0.0)).astype(np.float32)
-    normalized = (data - low) / (high - low)
-    # Multiply by 1 and add 0 mirror MONAI's `norm * (maxv - minv) + minv` for the
-    # default [0, 1] range; they leave the float32 values unchanged.
-    return (normalized * np.float32(1.0) + np.float32(0.0)).astype(np.float32, copy=False)
+        return data * np.float32(0.0)
+    normalized = data - low
+    normalized /= high - low
+    # The final addition in MONAI's default [0, 1] range also normalizes signed zero.
+    normalized += np.float32(0.0)
+    return normalized
 
 
 def tool_mask(logits: Float32Array) -> npt.NDArray[np.bool_]:
