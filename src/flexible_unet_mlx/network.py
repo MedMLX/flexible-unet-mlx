@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, cast
+from functools import partial
+from typing import TYPE_CHECKING, Self, cast
+from weakref import proxy
 
 from medmlx_core.channel_last import ChannelLastGraph
 from medmlx_core.errors import AssetNotReadyError, MissingDependencyError
@@ -101,7 +103,10 @@ class FlexibleUNet(ChannelLastGraph):
             for name, w in var_items
         }
         self.mx.eval(self._convolutions, self._scales, weights)
-        return self.mx.compile(self._forward)
+        # The compiled graph is cached on the model. A bound method would
+        # retain the checkpoint until a cyclic garbage collection.
+        owner = cast("Self", proxy(self))
+        return self.mx.compile(partial(type(self)._forward, owner))
 
     def conv(
         self, x: NativeArray, name: str, *, padding: int = 0, stride: int = 1, groups: int = 1

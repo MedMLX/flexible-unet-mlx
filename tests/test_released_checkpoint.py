@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -93,7 +94,11 @@ def test_seeded_network_matches_upstream(tmp_path: Path, mx: MlxRuntime) -> None
 
     image_path = Path(__file__).resolve().parents[1] / "work/real-reference/small.jpg"
     values = medmlx.preprocess(transforms.read_rgb(image_path))
-    actual = forward_patch(load_network(destination), values)
+    network = load_network(destination)
+    owner = weakref.ref(network)
+    actual = forward_patch(network, values)
+    del network
+    assert owner() is None
     expected = cast(FloatArray, arrays["logits"])
     assert actual.dtype == np.float32 and np.isfinite(actual).all()
     # FP32 reductions differ between Torch and MLX, so compare within a tolerance.
