@@ -28,6 +28,7 @@ MODEL = {
     "label": "FlexibleUNet endoscopic tools",
     "task": "segmentation",
     "run": "flexible_unet_mlx.medmlx:run",
+    "input_requirements": [{"images": {"image_path": {"modality": "endoscopy"}}}],
     "cohort": "flexible_unet_mlx.medmlx:load_model",
     # Measured MLX peak for a 768x576 endoscopy frame; larger inputs need more.
     "peak_memory_gb": 0.3,
