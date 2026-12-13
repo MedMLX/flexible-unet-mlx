@@ -15,6 +15,7 @@ import numpy as np
 from medmlx_core.errors import ModelExecutionError
 from medmlx_core.files import input_file, output_targets, publish
 from medmlx_core.outputs import artifact
+from medmlx_core.timing import measure_stage
 from medmlx_core.weights import weights_file, weights_revision
 
 from flexible_unet_mlx import transforms
@@ -32,6 +33,10 @@ MODEL = {
     "peak_memory_gb": 0.3,
     "summary": "MONAI endoscopic_tool_segmentation: surgical tools in RGB endoscopy frames.",
     "labels": {str(value): name for value, name in LABELS.items()},
+    "example_arguments": {
+        "image_path": "frame.png",
+        "output_dir": "flexible_unet_out",
+    },
 }
 
 
@@ -118,7 +123,8 @@ class FlexibleUNetModel:
             raise RuntimeError("FlexibleUNet model is closed")
         image_file, mask_path = _destination(image_path, output_dir, overwrite)
         started = time.perf_counter()
-        frame = transforms.read_rgb(image_file)
+        with measure_stage("preprocessing"):
+            frame = transforms.read_rgb(image_file)
         return _segment(network, self._revision, frame, mask_path, started)
 
     def close(self) -> None:
@@ -134,6 +140,7 @@ class FlexibleUNetModel:
         self.close()
 
 
+@measure_stage("loading")
 def load_model(*, weights_path: str | Path | None = None) -> FlexibleUNetModel:
     """Load FlexibleUNet once to segment several frames, or for a MedMLX cohort.
 
@@ -160,12 +167,15 @@ def _segment(
 ) -> RunResult:
     """Predict, restore and publish one read frame; ``started`` precedes the frame read."""
     loaded = time.perf_counter()
-    image = preprocess(frame)
+    with measure_stage("preprocessing"):
+        image = preprocess(frame)
     prepared = time.perf_counter()
-    logits, device = _predict(network, image)
+    with measure_stage("inference"):
+        logits, device = _predict(network, image)
     predicted = time.perf_counter()
     mask = postprocess(logits[0], frame.shape[1:])
-    publish({mask_path: lambda partial: transforms.write_png(partial, mask)})
+    with measure_stage("writing"):
+        publish({mask_path: lambda partial: transforms.write_png(partial, mask)})
     finished = time.perf_counter()
     width, height = frame.shape[1:]
     return {

@@ -16,7 +16,8 @@ import pytest
 import safetensors.numpy as safetensors
 from _contracts import FrameMetadata, SafetensorsApi
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
-from medmlx_core.outputs import validate_outputs
+from medmlx_core.testing import MaskFixture, assert_provider_outputs
+from medmlx_core.timing import collect_stages
 from medmlx_core.typing import MlxRuntime
 from PIL import Image
 from reference_data import recorded_values, recording, seeded_weights
@@ -96,23 +97,23 @@ def test_run_matches_upstream(tmp_path: Path, mx: MlxRuntime) -> None:
     blob = tmp_path / "cached-blob"
     save_file(seeded_weights(metadata["weights_seed"]), blob)
     (folder / "flexibleunet.safetensors").symlink_to(blob)
-    result = run(
-        image_path=str(frame), weights_path=str(folder), output_dir=str(tmp_path / "out")
-    )
+    with collect_stages() as cold:
+        result = run(
+            image_path=str(frame), weights_path=str(folder), output_dir=str(tmp_path / "out")
+        )
+    assert set(cold) == {"loading", "preprocessing", "inference", "writing"}
+    assert all(elapsed > 0 for elapsed in cold.values())
     with (
         Image.open(result["outputs"]["mask"]) as written,
         Image.open(io.BytesIO(arrays["png"].tobytes())) as reference,
     ):
         assert written.mode == reference.mode == "L"
         np.testing.assert_array_equal(np.asarray(written), np.asarray(reference))
-    _, artifacts = validate_outputs(result)
+    _, artifacts = assert_provider_outputs(result, roles={"mask"}, masks={
+        "mask": MaskFixture(frame, {0: "background", 255: "tools"}, "image_path"),
+    })
     assert artifacts["mask"]["kind"] == "binary_mask"
-    assert artifacts["mask"].get("coordinate_space") == "pixel"
-    assert artifacts["mask"].get("grid_of") == "image_path"
-    assert artifacts["mask"].get("labels") == [
-        {"value": 0, "name": "background"},
-        {"value": 255, "name": "tools"},
-    ]
+    assert artifacts["mask"]["coordinate_space"] == "pixel"
 
 
 def test_loaded_model_matches_independent_runs(tmp_path: Path, mx: MlxRuntime) -> None:
@@ -121,11 +122,12 @@ def test_loaded_model_matches_independent_runs(tmp_path: Path, mx: MlxRuntime) -
     weights = tmp_path / "flexibleunet.safetensors"
     save_file(seeded_weights(metadata["weights_seed"]), weights)
     frames = [_frame(tmp_path, case) for case in ("small", "wide", "small")]
-    with load_model(weights_path=str(tmp_path)) as model:
+    with load_model(weights_path=str(tmp_path)) as model, collect_stages() as warm:
         masks = [
             model.run(image_path=str(frame), output_dir=str(tmp_path / f"session{index}"))
             for index, frame in enumerate(frames)
         ]
+    assert set(warm) == {"preprocessing", "inference", "writing"}
     with pytest.raises(RuntimeError):
         model.run(image_path=str(frames[0]), output_dir=str(tmp_path / "closed"))
     for index, (frame, result) in enumerate(zip(frames, masks, strict=True)):
