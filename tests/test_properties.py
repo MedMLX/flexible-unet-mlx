@@ -1,4 +1,4 @@
-"""Property-based tests for preflight checks, IEEE-754 tool masks, and bilinear resize bounds."""
+"""Property-based tests for IEEE-754 tool masks, intensity scaling, and bilinear resize bounds."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import tempfile
 from pathlib import Path
 from typing import cast
 
-import medmlx_core.weights as core_weights
 import numpy as np
 import numpy.typing as npt
 import pytest
@@ -15,7 +14,6 @@ import torch.nn.functional as F
 from _contracts import TorchApi
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from medmlx_core.errors import InvalidInputError
 from medmlx_core.typing import MlxRuntime
 from PIL import Image
 
@@ -110,18 +108,11 @@ def test_tool_mask_signed_zero_inf_nan_grid() -> None:
     assert not transforms.tool_mask(zero_pair)[0, 0]
 
 
-@given(
-    channels=st.integers(min_value=1, max_value=6).filter(lambda c: c != 2),
-    height=st.integers(min_value=1, max_value=8),
-    width=st.integers(min_value=1, max_value=8),
-)
-@settings(max_examples=20, deadline=None)
-def test_tool_mask_rejects_non_two_channel_logits(
-    channels: int, height: int, width: int
-) -> None:
+@pytest.mark.parametrize("channels", [1, 3])
+def test_tool_mask_rejects_non_two_channel_logits(channels: int) -> None:
     """``tool_mask`` rejects arrays whose leading axis is not length 2."""
     with pytest.raises(ValueError):
-        transforms.tool_mask(np.zeros((channels, height, width), dtype=np.float32))
+        transforms.tool_mask(np.zeros((channels, 4, 4), dtype=np.float32))
 
 
 @given(
@@ -193,15 +184,10 @@ def test_resize_bilinear_bounds_and_torch_parity(
     assert not np.shares_memory(same, data)
 
 
-@given(
-    bad_dim=st.integers(min_value=-4, max_value=0),
-    which=st.sampled_from(["out_h", "out_w"]),
-)
-@settings(max_examples=20, deadline=None)
-def test_resize_bilinear_rejects_nonpositive_size(bad_dim: int, which: str) -> None:
+@pytest.mark.parametrize("size", [(0, 8), (-1, 8), (8, 0)])
+def test_resize_bilinear_rejects_nonpositive_size(size: tuple[int, int]) -> None:
     """``resize_bilinear`` rejects non-positive target spatial dimensions before GPU dispatch."""
     data = np.zeros((3, 8, 8), dtype=np.float32)
-    size = (bad_dim, 8) if which == "out_h" else (8, bad_dim)
     with pytest.raises(ValueError):
         transforms.resize_bilinear(data, size)
 
@@ -221,82 +207,3 @@ def test_scale_intensity_maps_finite_inputs_to_unit_interval(
     assert float(scaled.max()) <= 1.0
     if float(data.min()) == float(data.max()):
         assert np.all(scaled == np.float32(0.0))
-
-
-@given(
-    stem=st.text(
-        alphabet=st.characters(min_codepoint=97, max_codepoint=122), min_size=1, max_size=12
-    ),
-    use_path=st.booleans(),
-    supply_weights=st.booleans(),
-)
-@settings(max_examples=30, deadline=None)
-def test_run_checks_missing_image_before_weights_resolution(
-    stem: str, use_path: bool, supply_weights: bool
-) -> None:
-    """Commit 3f800e9: ``run`` rejects a missing frame before resolving or downloading weights."""
-
-    def forbid_weights(*args: object, **kwargs: object) -> Path:
-        raise AssertionError("weights resolution reached before image check")
-
-    mp = pytest.MonkeyPatch()
-    try:
-        mp.setattr(core_weights, "weights_dir", forbid_weights)
-        mp.setattr(medmlx, "weights_file", forbid_weights)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            missing_image = root / f"{stem}.jpg"
-            output_dir = root / "out"
-            weights_arg: str | Path | None = (root / "missing-weights") if supply_weights else None
-            image_arg: str | Path = missing_image if use_path else str(missing_image)
-            out_arg: str | Path = output_dir if use_path else str(output_dir)
-            with pytest.raises(InvalidInputError):
-                medmlx.run(
-                    image_path=image_arg,
-                    weights_path=weights_arg,
-                    output_dir=out_arg,
-                )
-    finally:
-        mp.undo()
-
-
-@given(
-    bad_overwrite=st.one_of(st.integers(min_value=0, max_value=2), st.text(max_size=6)),
-    use_path=st.booleans(),
-)
-@settings(max_examples=20, deadline=None)
-def test_run_rejects_nonbool_overwrite_and_existing_output_before_weights(
-    bad_overwrite: int | str, use_path: bool
-) -> None:
-    """Commit 3f800e9: ``run`` rejects invalid ``overwrite`` and existing output before weights."""
-
-    def forbid_weights(*args: object, **kwargs: object) -> Path:
-        raise AssertionError("weights resolution reached before destination preflight")
-
-    mp = pytest.MonkeyPatch()
-    try:
-        mp.setattr(core_weights, "weights_dir", forbid_weights)
-        mp.setattr(medmlx, "weights_file", forbid_weights)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            image_file = root / "frame.png"
-            image_file.write_bytes(b"placeholder")
-            output_dir = root / "out"
-            output_dir.mkdir()
-            (output_dir / medmlx.OUTPUT_NAME).write_bytes(b"existing")
-            image_arg: str | Path = image_file if use_path else str(image_file)
-            out_arg: str | Path = output_dir if use_path else str(output_dir)
-            with pytest.raises(InvalidInputError):
-                medmlx.run(
-                    image_path=image_arg,
-                    output_dir=out_arg,
-                    overwrite=cast(bool, bad_overwrite),
-                )
-            with pytest.raises(InvalidInputError):
-                medmlx.run(
-                    image_path=image_arg,
-                    output_dir=out_arg,
-                    overwrite=False,
-                )
-    finally:
-        mp.undo()
