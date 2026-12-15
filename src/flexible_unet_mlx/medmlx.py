@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import ModelExecutionError
 from medmlx_core.files import input_file, output_targets, publish
 from medmlx_core.outputs import artifact
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 BUNDLE = "endoscopic_tool_segmentation"
 LABELS = {0: "background", 255: "tools"}
 
-MODEL = {
+MODEL: ModelDeclaration = {
     "id": "flexible-unet",
     "label": "FlexibleUNet endoscopic tools",
     "task": "segmentation",
@@ -30,7 +31,7 @@ MODEL = {
     "input_requirements": [{"images": {"image_path": {"modality": "endoscopy"}}}],
     "cohort": "flexible_unet_mlx.medmlx:load_model",
     # Measured MLX peak for a 768x576 endoscopy frame; larger inputs need more.
-    "peak_memory_gb": 0.3,
+    "peak_memory_gb": 0.27,
     "summary": "MONAI endoscopic_tool_segmentation: surgical tools in RGB endoscopy frames.",
     "labels": {str(value): name for value, name in LABELS.items()},
     "example_arguments": {
