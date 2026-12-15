@@ -38,9 +38,8 @@ def forward_patch(network: FlexibleUNet, values: HostArray) -> FloatArray:
         raise InvalidInputError("Network input must be finite float32")
     mx = network.mx
     result = network(mx.array(values))
-    # MLX is lazy: force the graph to run, and wait for the GPU, before reading back.
+    # MLX is lazy: force the graph to run before reading back to NumPy.
     mx.eval(result)
-    mx.synchronize()
     host = cast(HostArray, np.asarray(result))
     if host.dtype != np.float32 or not np.isfinite(host).all():
         raise RuntimeError("Network produced invalid float32 outputs")

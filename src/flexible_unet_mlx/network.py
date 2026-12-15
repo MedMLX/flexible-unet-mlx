@@ -9,7 +9,6 @@ from weakref import proxy
 
 from medmlx_core.channel_last import ChannelLastGraph
 from medmlx_core.errors import AssetNotReadyError, MissingDependencyError
-from medmlx_core.runtime import import_mlx
 from medmlx_core.typing import MlxRuntime
 from medmlx_core.upsample import upsample_concat2d
 
@@ -35,14 +34,12 @@ class FlexibleUNet(ChannelLastGraph):
 
     ``weights`` maps upstream state-dict names to MLX arrays (batch-norm counters
     removed). :func:`flexible_unet_mlx.load_network` validates these arrays and returns
-    a constructed model. ``w`` keeps the upstream names, values and
-    ``(out, in, kH, kW)`` shapes. The first call stores each dense convolution
-    kernel once, in the contiguous ``(out, kH, kW, in)`` layout MLX convolutions
-    read, and replaces its ``w`` entry with a transposed view of that buffer; the
-    checkpoint-layout copy is released. Depthwise kernels stay in checkpoint layout
-    for the fused kernel. BN scales are cached once, then the fixed inference graph
-    is compiled. Weights are immutable for the lifetime of this model; construct a
-    new instance when replacing them.
+    a constructed model. On first call, dense convolution weights are transposed once
+    into the contiguous ``(out, kH, kW, in)`` layout MLX convolutions read and dropped
+    from ``w`` so the checkpoint-layout buffers are released. Depthwise kernels stay in
+    checkpoint layout in ``w`` for the fused kernel. BN scales are cached once, then the
+    fixed inference graph is compiled. Weights are immutable for the lifetime of this
+    model; construct a new instance when replacing them.
     Activations are channel-last (NHWC) inside the graph. Batch norm uses the stored
     running statistics (inference only) with the upstream epsilon 1e-3.
 
@@ -72,7 +69,6 @@ class FlexibleUNet(ChannelLastGraph):
         Weight names and shapes are not checked here; ``load_network`` validates them.
         """
         _require_gpu_default(mx)
-        import_mlx()
         super().__init__(dict(weights), mx=mx)
         self._convolutions: dict[str, NativeArray] = {}
         self._scales: dict[str, NativeArray] = {}
@@ -84,9 +80,10 @@ class FlexibleUNet(ChannelLastGraph):
         for name, w in self.w.items():
             # The depthwise kernel reads checkpoint-layout weights directly.
             if name.endswith(".weight") and w.ndim == 4 and "._depthwise_conv." not in name:
-                kernel = self.mx.contiguous(self.mx.transpose(w, (0, 2, 3, 1)))
-                self._convolutions[name.removesuffix(".weight")] = kernel
-                weights[name] = self.mx.transpose(kernel, (0, 3, 1, 2))
+                self._convolutions[name.removesuffix(".weight")] = self.mx.contiguous(
+                    self.mx.transpose(w, (0, 2, 3, 1))
+                )
+                del weights[name]
         self.w = weights
         var_items = [(name, w) for name, w in self.w.items() if name.endswith(".running_var")]
         invalid_variances = self.mx.stack([self.mx.any(w < 0) for _, w in var_items])
@@ -102,7 +99,7 @@ class FlexibleUNet(ChannelLastGraph):
             )
             for name, w in var_items
         }
-        self.mx.eval(self._convolutions, self._scales, weights)
+        self.mx.eval(self._convolutions, self._scales)
         # The compiled graph is cached on the model. A bound method would
         # retain the checkpoint until a cyclic garbage collection.
         owner = cast("Self", proxy(self))
@@ -163,10 +160,8 @@ class FlexibleUNet(ChannelLastGraph):
         """Return ``(B, 2, 736, 480)`` float32 logits for a ``(B, 3, 736, 480)`` input.
 
         Raises:
-            MissingDependencyError: Metal is no longer the default device.
             ValueError: ``x`` is not float32 of shape ``(B, 3, 736, 480)`` with ``B >= 1``.
         """
-        _require_gpu_default(self.mx)
         self.require_input(x, (3, 736, 480))
         if self._compiled is None:
             self._compiled = self._prepare()

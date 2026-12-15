@@ -26,7 +26,7 @@ def load_network(weights_path: Path) -> FlexibleUNet:
         AssetNotReadyError: The file is unreadable or does not match the pinned graph.
         MissingDependencyError: The shared MLX runtime or Metal admission fails.
     """
-    if weights_path.suffix != ".safetensors":
+    if weights_path.suffix.lower() != ".safetensors":
         raise InvalidInputError("Native FlexibleUNet weights must use the .safetensors suffix")
     mx = import_mlx()
     shapes = {

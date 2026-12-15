@@ -14,6 +14,7 @@ import torch.nn.functional as F
 from _contracts import TorchApi
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from hypothesis.extra import numpy as npst
 from medmlx_core.typing import MlxRuntime
 from PIL import Image
 
@@ -116,16 +117,15 @@ def test_tool_mask_rejects_non_two_channel_logits(channels: int) -> None:
 
 
 @given(
-    height=st.integers(min_value=1, max_value=16),
-    width=st.integers(min_value=1, max_value=16),
-    seed=st.integers(min_value=0, max_value=2**31 - 1),
+    mask=npst.arrays(
+        np.bool_,
+        st.tuples(st.integers(min_value=1, max_value=16), st.integers(min_value=1, max_value=16)),
+    )
 )
 @settings(max_examples=40, deadline=None)
-def test_write_png_encodes_transposed_0_255_mask(height: int, width: int, seed: int) -> None:
+def test_write_png_encodes_transposed_0_255_mask(mask: npt.NDArray[np.bool_]) -> None:
     """``write_png`` writes an 8-bit ``(height, width)`` grayscale image with 0/255 values."""
-    mask: npt.NDArray[np.bool_] = np.random.default_rng(seed).integers(
-        0, 2, size=(width, height), dtype=np.bool_
-    )
+    width, height = mask.shape
     with tempfile.TemporaryDirectory() as tmp:
         out_path = Path(tmp) / "mask.png"
         transforms.write_png(out_path, mask)

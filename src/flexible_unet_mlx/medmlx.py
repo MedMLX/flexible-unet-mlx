@@ -6,11 +6,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from flexible_unet_mlx._typing import BoolArray, FloatArray, RunResult
-
-if TYPE_CHECKING:
-    from flexible_unet_mlx.network import FlexibleUNet
-
 import numpy as np
 from medmlx_core.errors import ModelExecutionError
 from medmlx_core.files import input_file, output_targets, publish
@@ -19,6 +14,10 @@ from medmlx_core.timing import measure_stage
 from medmlx_core.weights import weights_file, weights_revision
 
 from flexible_unet_mlx import transforms
+from flexible_unet_mlx._typing import BoolArray, FloatArray, RunResult
+
+if TYPE_CHECKING:
+    from flexible_unet_mlx.network import FlexibleUNet
 
 BUNDLE = "endoscopic_tool_segmentation"
 LABELS = {0: "background", 255: "tools"}
@@ -86,9 +85,12 @@ def run(
         MissingDependencyError: Apple Silicon or the Metal GPU is unavailable.
         ModelExecutionError: The forward pass fails.
     """
-    _destination(image_path, output_dir, overwrite)
-    with load_model(weights_path=weights_path) as model:
-        return model.run(image_path=image_path, output_dir=output_dir, overwrite=overwrite)
+    image_file, mask_path = _destination(image_path, output_dir, overwrite)
+    started = time.perf_counter()
+    network, revision = _load_network(weights_path)
+    with measure_stage("preprocessing"):
+        frame = transforms.read_rgb(image_file)
+    return _segment(network, revision, frame, mask_path, started)
 
 
 class FlexibleUNetModel:
@@ -105,11 +107,8 @@ class FlexibleUNetModel:
 
     def __init__(self, *, weights_path: str | Path | None = None) -> None:
         """Admit and load the checkpoint, raising like :func:`run`."""
-        from flexible_unet_mlx.weights import load_network
-
-        weights = weights_file("flexible-unet", weights_path, "flexibleunet.safetensors")
-        self._revision = weights_revision(weights.parent)
-        self._network: FlexibleUNet | None = load_network(weights)
+        self._network: FlexibleUNet | None
+        self._network, self._revision = _load_network(weights_path)
 
     def run(
         self, *, image_path: str | Path, output_dir: str | Path, overwrite: bool = False
@@ -141,7 +140,6 @@ class FlexibleUNetModel:
         self.close()
 
 
-@measure_stage("loading")
 def load_model(*, weights_path: str | Path | None = None) -> FlexibleUNetModel:
     """Load FlexibleUNet once to segment several frames, or for a MedMLX cohort.
 
@@ -149,6 +147,16 @@ def load_model(*, weights_path: str | Path | None = None) -> FlexibleUNetModel:
     model, or use it as a context manager, to release it.
     """
     return FlexibleUNetModel(weights_path=weights_path)
+
+
+@measure_stage("loading")
+def _load_network(weights_path: str | Path | None) -> tuple[FlexibleUNet, str | None]:
+    """Admit weights, record their revision and load the MLX network."""
+    from flexible_unet_mlx.weights import load_network
+
+    weights = weights_file("flexible-unet", weights_path, "flexibleunet.safetensors")
+    revision = weights_revision(weights.parent)
+    return load_network(weights), revision
 
 
 def _destination(
