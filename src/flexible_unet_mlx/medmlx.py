@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from flexible_unet_mlx.network import FlexibleUNet
 
 import numpy as np
+from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import ModelExecutionError
 from medmlx_core.files import input_file, output_targets, publish
 from medmlx_core.outputs import artifact
@@ -22,7 +23,7 @@ from flexible_unet_mlx import transforms
 BUNDLE = "endoscopic_tool_segmentation"
 LABELS = {0: "background", 255: "tools"}
 
-MODEL = {
+MODEL: ModelDeclaration = {
     "id": "flexible-unet",
     "label": "FlexibleUNet endoscopic tools",
     "task": "segmentation",
