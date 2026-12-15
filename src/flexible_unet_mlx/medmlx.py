@@ -31,7 +31,7 @@ MODEL: ModelDeclaration = {
     "input_requirements": [{"images": {"image_path": {"modality": "endoscopy"}}}],
     "cohort": "flexible_unet_mlx.medmlx:load_model",
     # Measured MLX peak for a 768x576 endoscopy frame; larger inputs need more.
-    "peak_memory_gb": 0.27,
+    "peak_memory_gb": 0.67,
     "summary": "MONAI endoscopic_tool_segmentation: surgical tools in RGB endoscopy frames.",
     "labels": {str(value): name for value, name in LABELS.items()},
     "example_arguments": {

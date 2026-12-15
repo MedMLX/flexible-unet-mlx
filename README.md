@@ -26,7 +26,7 @@ Segment surgical instruments in endoscopy images.
 
 | Model | Weights download | Peak MLX memory | Measured on |
 | :--- | ---: | ---: | :--- |
-| `flexible-unet` | 46 MB | 0.27 GB | 768×576 endoscopy frame |
+| `flexible-unet` | 46 MB | 0.67 GB | 768×576 endoscopy frame |
 
 ## Install
 
