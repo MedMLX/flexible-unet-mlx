@@ -190,7 +190,7 @@ def _resize(data: Float32Array, size: tuple[int, int], *, mask: bool) -> HostArr
 
     from medmlx_core.runtime import import_mlx
 
-    mx = cast(MlxRuntime, import_mlx())
+    mx = import_mlx()
     inp = mx.array(np.ascontiguousarray(data, dtype=np.float32))
     dims = mx.array([channels, in_h, in_w, out_h, out_w], dtype=mx.uint32)
     shape = (out_h, out_w) if mask else (channels, out_h, out_w)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import platform
 import subprocess
 import sys
-from typing import cast
 
 import pytest
 from medmlx_core.runtime import import_mlx, require_mlx_device
@@ -24,4 +23,4 @@ def mx() -> MlxRuntime:
             f"Native MLX runtime unavailable (probe exit {probe.returncode}); requires Metal"
         )
     require_mlx_device("mlx")
-    return cast(MlxRuntime, import_mlx())
+    return import_mlx()
