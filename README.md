@@ -108,7 +108,7 @@ logits = forward_patch(network, np.zeros((1, 3, 736, 480), dtype=np.float32))
 Follow the [MedMLX MCP setup guide](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `flexible-unet` from an MCP client. Weights download on first use.
 
 ```sh
-uv tool install --python 3.13 "medmlx[segment,mcp]"
+uv tool install --python 3.13 "medmlx[all,mcp]"
 medmlx describe flexible-unet
 ```
 
