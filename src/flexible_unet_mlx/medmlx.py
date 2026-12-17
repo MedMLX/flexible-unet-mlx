@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from medmlx_core.declarations import ModelDeclaration
-from medmlx_core.errors import ModelExecutionError
+from medmlx_core.errors import InvalidInputError, ModelExecutionError
 from medmlx_core.files import input_file, output_targets, publish
 from medmlx_core.outputs import artifact
 from medmlx_core.timing import measure_stage
@@ -28,6 +28,7 @@ MODEL: ModelDeclaration = {
     "label": "FlexibleUNet endoscopic tools",
     "task": "segmentation",
     "run": "flexible_unet_mlx.medmlx:run",
+    "validate_arguments": "flexible_unet_mlx.medmlx:validate_arguments",
     "input_requirements": [{"images": {"image_path": {"modality": "endoscopy"}}}],
     "cohort": "flexible_unet_mlx.medmlx:load_model",
     # Measured MLX peak for a 768x576 endoscopy frame; larger inputs need more.
@@ -43,6 +44,34 @@ MODEL: ModelDeclaration = {
 
 #: The mask's file name inside ``output_dir``.
 OUTPUT_NAME = "mask.png"
+
+
+def _check_path_arg(name: str, value: object) -> Path:
+    """Validate that a path option is a non-empty string or Path without disk I/O."""
+    if not isinstance(value, str | Path) or (isinstance(value, str) and not value.strip()):
+        raise InvalidInputError(f"{name} must be a non-empty path")
+    return Path(value)
+
+
+def validate_arguments(
+    *,
+    image_path: object,
+    output_dir: object,
+    weights_path: object = None,
+    overwrite: object = False,
+    **_: object,
+) -> None:
+    """Validate pure FlexibleUNet options and output aliasing without touching disk."""
+    image = _check_path_arg("image_path", image_path)
+    output = _check_path_arg("output_dir", output_dir)
+    if weights_path is not None:
+        weights = _check_path_arg("weights_path", weights_path)
+        if weights == image:
+            raise InvalidInputError("weights_path must be a folder, not image_path")
+    if type(overwrite) is not bool:
+        raise InvalidInputError("overwrite must be a boolean")
+    if image == output or image == output / OUTPUT_NAME:
+        raise InvalidInputError(f"output {OUTPUT_NAME!r} in output_dir must not alias image_path")
 
 
 def run(
