@@ -16,7 +16,7 @@ Segment surgical instruments in endoscopy images.
 
 <sub>Frame and reference outline from [Kvasir-Instrument](https://datasets.simula.no/kvasir-instrument/), for research and education.</sub>
 
-[Model guide](https://medmlx.org/models/flexible-unet-mlx/) · [Weights](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx) · [Original model](https://github.com/Project-MONAI/model-zoo)
+[Model guide](https://medmlx.org/models/flexible-unet-mlx/) · [Get started with MedMLX](https://medmlx.org/get-started/) · [Weights](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx) · [Original model](https://github.com/Project-MONAI/model-zoo)
 
 </div>
 
