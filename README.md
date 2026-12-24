@@ -7,7 +7,7 @@ Segment surgical instruments in endoscopy images.
 [![PyPI](https://img.shields.io/pypi/v/flexible-unet-mlx)](https://pypi.org/project/flexible-unet-mlx/)
 [![Python](https://img.shields.io/pypi/pyversions/flexible-unet-mlx)](https://pypi.org/project/flexible-unet-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/flexible-unet-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.2/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.3/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-A51C30)](https://github.com/MedMLX/medmlx)
@@ -33,7 +33,7 @@ Segment surgical instruments in endoscopy images.
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
-uv pip install "flexible-unet-mlx>=0.4.2"
+uv pip install "flexible-unet-mlx>=0.4.3"
 ```
 
 ## Run
@@ -114,4 +114,4 @@ medmlx describe flexible-unet
 
 ## License
 
-[Apache-2.0](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.2/LICENSE). See [third-party notices](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.2/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms.
+[Apache-2.0](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.3/LICENSE). See [third-party notices](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.3/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms.
