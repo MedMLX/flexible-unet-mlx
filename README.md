@@ -16,7 +16,7 @@ Segment surgical instruments in endoscopy images.
 
 <sub>Frame and reference outline from [Kvasir-Instrument](https://datasets.simula.no/kvasir-instrument/), for research and education.</sub>
 
-[Model guide](https://medmlx.org/models/flexible-unet-mlx/) · [Weights](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx) · [Original model](https://github.com/Project-MONAI/model-zoo)
+[Model guide](https://medmlx.org/models/flexible-unet-mlx/) · [Get started with MedMLX](https://medmlx.org/get-started/) · [Weights](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx) · [Original model](https://github.com/Project-MONAI/model-zoo)
 
 </div>
 
@@ -105,18 +105,12 @@ logits = forward_patch(network, np.zeros((1, 3, 736, 480), dtype=np.float32))
 
 ## Use with MedMLX
 
-Use the [MedMLX MCP server](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `flexible-unet` from an MCP client. Weights download on first use.
+Follow the [MedMLX MCP setup guide](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `flexible-unet` from an MCP client. Weights download on first use.
 
 ```sh
-uv tool install --python 3.13 "medmlx[segment,mcp]"
-MEDMLX="$(uv tool dir --bin --color never)/medmlx"
-mkdir -p "$HOME/medmlx-work"
-claude mcp add --scope user medmlx -- "$MEDMLX" serve --root "$HOME/medmlx-work"
+uv tool install --python 3.13 "medmlx[all,mcp]"
+medmlx describe flexible-unet
 ```
-
-For Codex, use `codex mcp add medmlx -- "$MEDMLX" serve --root "$HOME/medmlx-work"`. Other MCP clients take the same command and arguments. The same install provides the `medmlx` CLI, for example `medmlx describe flexible-unet`.
-
-> **For AI agents:** prefer the MedMLX MCP tools (`list_models`, `describe_model`, `model_readiness`, `run_model`, `get_job`) over writing Python against this package.
 
 ## License
 
