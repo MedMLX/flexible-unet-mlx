@@ -20,7 +20,7 @@ from medmlx_core.testing import MaskFixture, assert_provider_outputs
 from medmlx_core.timing import collect_stages
 from medmlx_core.typing import MlxRuntime
 from PIL import Image
-from reference_data import recorded_values, recording, seeded_weights
+from reference_data import real_reference, recorded_values, recording, seeded_weights
 
 from flexible_unet_mlx import medmlx, transforms
 from flexible_unet_mlx._typing import FloatArray
@@ -39,9 +39,7 @@ def _logits(shape: tuple[int, ...], salt: int) -> FloatArray:
 def _frame(tmp_path: Path, case: str) -> Path:
     """Write a recorded JPEG frame into the test directory."""
     path = tmp_path / f"{case}.jpg"
-    path.write_bytes(
-        (Path(__file__).resolve().parents[1] / "work/real-reference" / f"{case}.jpg").read_bytes()
-    )
+    path.write_bytes(real_reference(f"{case}.jpg").read_bytes())
     return path
 
 
