@@ -14,7 +14,7 @@ import safetensors.numpy as safetensors
 from _contracts import OracleReceipt, SafetensorsApi
 from medmlx_core.errors import AssetNotReadyError
 from medmlx_core.typing import MlxRuntime
-from reference_data import recording, seeded_weights
+from reference_data import real_reference, recording, seeded_weights
 
 from flexible_unet_mlx import (
     forward_patch,
@@ -92,7 +92,7 @@ def test_seeded_network_matches_upstream(tmp_path: Path, mx: MlxRuntime) -> None
     save_file(seeded_weights(metadata["weights_seed"]), destination)
     from flexible_unet_mlx import medmlx, transforms
 
-    image_path = Path(__file__).resolve().parents[1] / "work/real-reference/small.jpg"
+    image_path = real_reference("small.jpg")
     values = medmlx.preprocess(transforms.read_rgb(image_path))
     network = load_network(destination)
     owner = weakref.ref(network)

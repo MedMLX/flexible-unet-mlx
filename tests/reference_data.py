@@ -16,9 +16,19 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "work/real-reference"
 
 
+def real_reference(filename: str) -> Path:
+    """Locate a local recording, or name the command that makes it."""
+    path = FIXTURES / filename
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} is missing. Record it with scripts/record_real_reference.py (tests/README.md)"
+        )
+    return path
+
+
 def recording(name: str) -> tuple[dict[str, HostArray], RecordingMetadata]:
     """Load a named reference recording and its metadata."""
-    with cast(ArrayArchive, np.load(FIXTURES / f"{name}.npz", allow_pickle=False)) as data:
+    with cast(ArrayArchive, np.load(real_reference(f"{name}.npz"), allow_pickle=False)) as data:
         arrays = {key: data[key] for key in data.files if key != "metadata"}
         metadata = cast(RecordingMetadata, json.loads(str(data["metadata"])))
     spec = specification()
