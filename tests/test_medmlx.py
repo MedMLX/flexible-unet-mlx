@@ -19,7 +19,7 @@ from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from medmlx_core.testing import MaskFixture, assert_provider_outputs
 from medmlx_core.timing import collect_stages
 from medmlx_core.typing import MlxRuntime
-from PIL import Image
+from PIL import Image, PngImagePlugin
 from reference_data import real_reference, recorded_values, recording, seeded_weights
 
 from flexible_unet_mlx import medmlx, transforms
@@ -182,6 +182,28 @@ def test_run_rejects_invalid_arguments_before_download(
             output_dir=str(output),
             overwrite=overwrite,
         )
+
+
+@pytest.mark.parametrize("limit", ["pixels", "text"])
+def test_run_rejects_oversized_png_before_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str,
+) -> None:
+    def no_download(model_id: str) -> Path:
+        raise AssertionError(f"downloaded {model_id}")
+
+    monkeypatch.setattr(core_weights, "weights_dir", no_download)
+    path = tmp_path / "frame.png"
+    info = PngImagePlugin.PngInfo()
+    info.add_text("description", "compressed text", zip=True)
+    Image.new("RGB", (2, 2)).save(path, pnginfo=info)
+    if limit == "pixels":
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
+    else:
+        monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_CHUNK", 4)
+    with pytest.raises(InvalidInputError) as refused:
+        run(image_path=path, output_dir=tmp_path / "out")
+    expected = Image.DecompressionBombError if limit == "pixels" else ValueError
+    assert isinstance(refused.value.__cause__, expected)
 
 
 def test_read_rgb_refuses_16_bit_color(tmp_path: Path) -> None:

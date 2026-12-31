@@ -52,7 +52,7 @@ def read_rgb(path: Path) -> Float32Array:
     """
     from medmlx_core.errors import InvalidInputError
     from medmlx_core.images import exceeds_8_bits
-    from PIL import Image, UnidentifiedImageError
+    from PIL import Image
 
     try:
         with Image.open(path) as image:
@@ -65,7 +65,9 @@ def read_rgb(path: Path) -> Float32Array:
                     f"{path.name} stores more than 8 bits per channel; save it as 8-bit RGB"
                 )
             data = np.moveaxis(np.asarray(image), 0, 1)
-    except (OSError, UnidentifiedImageError) as error:
+    except InvalidInputError:
+        raise
+    except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise InvalidInputError(f"Unreadable image: {path}") from error
     return np.ascontiguousarray(np.moveaxis(data, -1, 0), dtype=np.float32)
 
@@ -145,7 +147,6 @@ def _bilinear_kernel(mx: MlxRuntime) -> MetalKernel:
         input_names=["inp", "dims"],
         output_names=["out"],
         source=_BILINEAR_2D,
-        compile_options={"math_mode": "safe"},
     )
 
 

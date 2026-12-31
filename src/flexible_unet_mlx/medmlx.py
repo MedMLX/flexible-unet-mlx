@@ -118,9 +118,9 @@ def run(
     """
     image_file, mask_path = _destination(image_path, output_dir, overwrite)
     started = time.perf_counter()
-    network, revision = _load_network(weights_path)
     with measure_stage("preprocessing"):
         frame = transforms.read_rgb(image_file)
+    network, revision = _load_network(weights_path)
     return _segment(network, revision, frame, mask_path, started)
 
 

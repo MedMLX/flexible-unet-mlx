@@ -49,7 +49,6 @@ def _kernel(mx: MlxRuntime) -> MetalKernel:
         input_names=["inp", "weight", "mean", "scale", "beta"],
         output_names=["out"],
         source=_DEPTHWISE,
-        compile_options={"math_mode": "safe"},
     )
 
 
