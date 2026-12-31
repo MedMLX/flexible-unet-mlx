@@ -10,6 +10,7 @@ import numpy as np
 from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import InvalidInputError, ModelExecutionError
 from medmlx_core.files import input_file, output_targets, publish
+from medmlx_core.loaded_model import LoadedModel
 from medmlx_core.outputs import artifact
 from medmlx_core.timing import measure_stage
 from medmlx_core.weights import weights_file, weights_revision
@@ -123,7 +124,7 @@ def run(
     return _segment(network, revision, frame, mask_path, started)
 
 
-class FlexibleUNetModel:
+class FlexibleUNetModel(LoadedModel["FlexibleUNet"]):
     """One loaded FlexibleUNet reused for serial frames until :meth:`close`.
 
     Loading, checkpoint admission and graph compilation happen once; each
@@ -135,10 +136,12 @@ class FlexibleUNetModel:
     a time; MedMLX cohorts bound the sequence length.
     """
 
+    label = "FlexibleUNet model"
+
     def __init__(self, *, weights_path: str | Path | None = None) -> None:
         """Admit and load the checkpoint, raising like :func:`run`."""
-        self._network: FlexibleUNet | None
-        self._network, self._revision = _load_network(weights_path)
+        network, self._revision = _load_network(weights_path)
+        super().__init__(network, network.mx)
 
     def run(
         self, *, image_path: str | Path, output_dir: str | Path, overwrite: bool = False
@@ -148,26 +151,12 @@ class FlexibleUNetModel:
         Raises:
             RuntimeError: The model is closed.
         """
-        network = self._network
-        if network is None:
-            raise RuntimeError("FlexibleUNet model is closed")
+        network = self.network
         image_file, mask_path = _destination(image_path, output_dir, overwrite)
         started = time.perf_counter()
         with measure_stage("preprocessing"):
             frame = transforms.read_rgb(image_file)
         return _segment(network, self._revision, frame, mask_path, started)
-
-    def close(self) -> None:
-        """Release the network; later :meth:`run` calls raise ``RuntimeError``."""
-        self._network = None
-
-    def __enter__(self) -> FlexibleUNetModel:
-        """Return this model for a ``with`` block that closes it on exit."""
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        """Close the model."""
-        self.close()
 
 
 def load_model(*, weights_path: str | Path | None = None) -> FlexibleUNetModel:
