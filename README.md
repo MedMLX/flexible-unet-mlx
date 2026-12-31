@@ -30,6 +30,9 @@ Segment surgical instruments in endoscopy images.
 
 ## Install
 
+Use Python 3.13 or 3.14 on an Apple Silicon Mac with Metal. In a fresh project folder,
+create a virtual environment with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
@@ -110,9 +113,19 @@ logits = forward_patch(network, np.zeros((1, 3, 736, 480), dtype=np.float32))
 
 Follow the [MedMLX MCP setup guide](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `flexible-unet` from an MCP client. Weights download on first use.
 
+For the CLI and MCP server, install the `segment` group in an isolated tool
+environment. Skip the install if you already have `medmlx[all,mcp]`.
+
 ```sh
-uv tool install --python 3.13 "medmlx[all,mcp]"
+uv tool install --python 3.13 "medmlx[segment,mcp]>=0.17.0"
+medmlx doctor flexible-unet
 medmlx describe flexible-unet
+```
+
+Inspect `outputs/cli-tools/mask.png` over the original RGB frame. White pixels mark instruments.
+
+```sh
+medmlx run flexible-unet image_path=frame.jpg output_dir=outputs/cli-tools
 ```
 
 ## License
