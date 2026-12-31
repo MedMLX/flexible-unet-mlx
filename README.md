@@ -64,7 +64,7 @@ with load_model() as model:
 
 | Argument | Meaning |
 | --- | --- |
-| `image_path` | One RGB image Pillow can read; the bundle used JPEG |
+| `image_path` | One RGB frame Pillow can read. Convert grayscale and RGBA images to RGB first. |
 | `output_dir` | Directory for `mask.png`, created if missing |
 | `weights_path` | Optional folder containing `flexibleunet.safetensors` |
 | `overwrite` | `False` by default; an existing mask is replaced only when `True` |
@@ -99,8 +99,11 @@ logits = forward_patch(network, np.zeros((1, 3, 736, 480), dtype=np.float32))
 - `forward_patch` takes finite float32 `(B, 3, 736, 480)` frames, whose spatial axes are
   width and height as the bundle's reader returns them, and returns raw
   `(B, 2, 736, 480)` logits; channel 1 is the tool class.
-- Preprocessing and postprocessing are up to you. `FlexibleUNet(weights, mx=mx)` runs
-  on MLX arrays directly.
+- To match `run`, resize the RGB frame to 736 pixels wide by 480 high with bilinear
+  interpolation. Scale the whole resized frame to `[0, 1]` using one minimum and
+  maximum across all channels. Resize both logits back to the original frame
+  before taking the channel argmax.
+- `FlexibleUNet(weights, mx=mx)` runs on MLX arrays directly.
 - `load_network` checks names, shapes, dtypes and finite values.
 
 ## Use with MedMLX
