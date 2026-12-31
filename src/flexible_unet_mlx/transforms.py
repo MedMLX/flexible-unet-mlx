@@ -47,9 +47,11 @@ def read_rgb(path: Path) -> Float32Array:
 
     Raises:
         InvalidInputError: The file cannot be read as an image, or its PIL mode is not
-            ``RGB`` (grayscale, palette and alpha images are rejected, not converted).
+            ``RGB`` (grayscale, palette and alpha images are rejected, not converted), or
+            it stores more than 8 bits per channel.
     """
     from medmlx_core.errors import InvalidInputError
+    from medmlx_core.images import exceeds_8_bits
     from PIL import Image, UnidentifiedImageError
 
     try:
@@ -57,6 +59,10 @@ def read_rgb(path: Path) -> Float32Array:
             if image.mode != "RGB":
                 raise InvalidInputError(
                     f"The endoscopic tool bundle reads RGB frames; {path.name} is {image.mode}"
+                )
+            if exceeds_8_bits(image):
+                raise InvalidInputError(
+                    f"{path.name} stores more than 8 bits per channel; save it as 8-bit RGB"
                 )
             data = np.moveaxis(np.asarray(image), 0, 1)
     except (OSError, UnidentifiedImageError) as error:

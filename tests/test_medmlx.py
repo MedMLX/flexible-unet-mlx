@@ -182,3 +182,14 @@ def test_run_rejects_invalid_arguments_before_download(
             output_dir=str(output),
             overwrite=overwrite,
         )
+
+
+def test_read_rgb_refuses_16_bit_color(tmp_path: Path) -> None:
+    """Pillow opens 16-bit color as RGB and keeps only the high byte."""
+    path = tmp_path / "color16.png"
+    path.write_bytes(bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000011002000000c0e78f9d"
+        "0000000f49444154789c63103209ab98b507000627026b0eded57a0000000049454e44ae426082"
+    ))
+    with pytest.raises(InvalidInputError, match="more than 8 bits"):
+        transforms.read_rgb(path)
