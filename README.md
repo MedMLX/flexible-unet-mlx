@@ -48,8 +48,9 @@ result = run(image_path="frame.jpg", output_dir="out")
 print(result["outputs"]["mask"])
 ```
 
-Weights download from `MedMLX/flexible-unet-effnetb2-mlx` on first use; `medmlx setup flexible-unet`
-downloads them ahead of time. For local weights, pass the folder containing
+Weights download from `MedMLX/flexible-unet-effnetb2-mlx` on first use; `medmlx setup flexible-unet`,
+from the [MedMLX](https://github.com/MedMLX/flexible-unet-mlx#use-with-medmlx)
+install, downloads them ahead of time. For local weights, pass the folder containing
 `flexibleunet.safetensors` as `weights_path`.
 
 To segment a sequence of frames with one loaded network, use `load_model`. Each
