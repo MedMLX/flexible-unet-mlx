@@ -7,7 +7,7 @@ Segment surgical instruments in endoscopy images.
 [![PyPI](https://img.shields.io/pypi/v/flexible-unet-mlx)](https://pypi.org/project/flexible-unet-mlx/)
 [![Python](https://img.shields.io/pypi/pyversions/flexible-unet-mlx)](https://pypi.org/project/flexible-unet-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/flexible-unet-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.3/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.4/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/flexible-unet-effnetb2-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-A51C30)](https://github.com/MedMLX/medmlx)
@@ -36,7 +36,7 @@ create a virtual environment with [uv](https://docs.astral.sh/uv/getting-started
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
-uv pip install "flexible-unet-mlx>=0.4.3"
+uv pip install "flexible-unet-mlx>=0.4.4"
 ```
 
 ## Run
@@ -118,7 +118,7 @@ For the CLI and MCP server, install the `segment` group in an isolated tool
 environment. Skip the install if you already have `medmlx[all,mcp]`.
 
 ```sh
-uv tool install --python 3.13 "medmlx[segment,mcp]>=0.17.0"
+uv tool install --python 3.13 "medmlx[segment,mcp]>=0.18.0"
 medmlx doctor flexible-unet
 medmlx describe flexible-unet
 ```
@@ -131,4 +131,4 @@ medmlx run flexible-unet image_path=frame.jpg output_dir=outputs/cli-tools
 
 ## License
 
-[Apache-2.0](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.3/LICENSE). See [third-party notices](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.3/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms.
+[Apache-2.0](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.4/LICENSE). See [third-party notices](https://github.com/MedMLX/flexible-unet-mlx/blob/v0.4.4/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms.

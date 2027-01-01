@@ -59,7 +59,7 @@ wheels = [
 
 [[package]]
 name = "flexible-unet-mlx"
-version = "0.4.3"
+version = "0.4.4"
 source = { editable = "." }
 dependencies = [
     { name = "medmlx-core" },
