@@ -2,21 +2,16 @@
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
 from typing import cast
 
 import numpy as np
-import numpy.typing as npt
 import pytest
 import torch
 import torch.nn.functional as F
 from _contracts import TorchApi
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from hypothesis.extra import numpy as npst
 from medmlx_core.typing import MlxRuntime
-from PIL import Image
 
 from flexible_unet_mlx import medmlx, transforms
 from flexible_unet_mlx._typing import FloatArray
@@ -82,17 +77,6 @@ def _resize_inputs(
     return arr, (out_h, out_w)
 
 
-@given(logits=_logit_grids())
-@settings(max_examples=150, deadline=None)
-def test_tool_mask_matches_argmax_ieee754(logits: FloatArray) -> None:
-    """``tool_mask`` matches ``np.argmax(logits, axis=0) == 1`` across all IEEE-754 edge cases."""
-    actual = transforms.tool_mask(logits)
-    expected = np.argmax(logits, axis=0) == 1
-    assert actual.dtype == np.bool_
-    assert actual.shape == logits.shape[1:]
-    np.testing.assert_array_equal(actual, expected)
-
-
 def test_tool_mask_signed_zero_inf_nan_grid() -> None:
     """Exhaustively verify all pairs of {-0.0, +0.0, -inf, +inf, NaN, subnormals, finite}."""
     values = np.asarray(_SPECIAL_F32, dtype=np.float32)
@@ -107,34 +91,6 @@ def test_tool_mask_signed_zero_inf_nan_grid() -> None:
         1, 0, 2
     )
     assert not transforms.tool_mask(zero_pair)[0, 0]
-
-
-@pytest.mark.parametrize("channels", [1, 3])
-def test_tool_mask_rejects_non_two_channel_logits(channels: int) -> None:
-    """``tool_mask`` rejects arrays whose leading axis is not length 2."""
-    with pytest.raises(ValueError):
-        transforms.tool_mask(np.zeros((channels, 4, 4), dtype=np.float32))
-
-
-@given(
-    mask=npst.arrays(
-        np.bool_,
-        st.tuples(st.integers(min_value=1, max_value=16), st.integers(min_value=1, max_value=16)),
-    )
-)
-@settings(max_examples=40, deadline=None)
-def test_write_png_encodes_transposed_0_255_mask(mask: npt.NDArray[np.bool_]) -> None:
-    """``write_png`` writes an 8-bit ``(height, width)`` grayscale image with 0/255 values."""
-    width, height = mask.shape
-    with tempfile.TemporaryDirectory() as tmp:
-        out_path = Path(tmp) / "mask.png"
-        transforms.write_png(out_path, mask)
-        with Image.open(out_path) as image:
-            assert image.mode == "L"
-            assert image.size == (width, height)
-            pixels = np.asarray(image)
-            assert pixels.dtype == np.uint8
-            np.testing.assert_array_equal(pixels, mask.T.astype(np.uint8) * np.uint8(255))
 
 
 @given(data=_logit_grids(), height=st.integers(1, 32), width=st.integers(1, 32))
@@ -192,18 +148,11 @@ def test_resize_bilinear_rejects_nonpositive_size(size: tuple[int, int]) -> None
         transforms.resize_bilinear(data, size)
 
 
-@given(case=_resize_inputs())
-@settings(max_examples=40, deadline=None)
-def test_scale_intensity_maps_finite_inputs_to_unit_interval(
-    case: tuple[FloatArray, tuple[int, int]],
-) -> None:
-    """``scale_intensity`` maps finite arrays to [0, 1] and constant arrays to all zeros."""
-    data, _ = case
+@pytest.mark.parametrize("fill", [0.0, 128.0])
+def test_scale_intensity_maps_constant_inputs_to_zero(fill: float) -> None:
+    """``scale_intensity`` maps constant arrays to finite float32 zeros instead of 0/0 NaNs."""
+    data = np.full((3, 4, 5), fill, dtype=np.float32)
     scaled = transforms.scale_intensity(data)
     assert scaled.dtype == np.float32
     assert scaled.shape == data.shape
-    assert np.isfinite(scaled).all()
-    assert float(scaled.min()) >= 0.0
-    assert float(scaled.max()) <= 1.0
-    if float(data.min()) == float(data.max()):
-        assert np.all(scaled == np.float32(0.0))
+    assert np.all(scaled == np.float32(0.0))

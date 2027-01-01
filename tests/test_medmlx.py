@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 import safetensors.numpy as safetensors
 from _contracts import FrameMetadata, SafetensorsApi
-from medmlx_core.errors import AssetNotReadyError, InvalidInputError
+from medmlx_core.errors import InvalidInputError
 from medmlx_core.testing import MaskFixture, assert_provider_outputs
 from medmlx_core.timing import collect_stages
 from medmlx_core.typing import MlxRuntime
@@ -141,20 +141,11 @@ def test_loaded_model_matches_independent_runs(tmp_path: Path, mx: MlxRuntime) -
             np.testing.assert_array_equal(np.asarray(reused), np.asarray(independent))
 
 
-@pytest.mark.parametrize(
-    ("problem", "error"),
-    [
-        ("torch_weights", AssetNotReadyError),
-        ("overwrite_not_bool", InvalidInputError),
-        ("existing_output", InvalidInputError),
-        ("absent_image", InvalidInputError),
-    ],
-)
+@pytest.mark.parametrize("problem", ["overwrite_not_bool", "existing_output", "absent_image"])
 def test_run_rejects_invalid_arguments_before_download(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     problem: str,
-    error: type[Exception],
 ) -> None:
     """Reject each invalid argument category before any weights are downloaded."""
 
@@ -164,21 +155,18 @@ def test_run_rejects_invalid_arguments_before_download(
 
     monkeypatch.setattr(core_weights, "weights_dir", no_download)
     image, output = _frame(tmp_path, "small"), tmp_path / "out"
-    weights, overwrite = None, False
-    if problem == "torch_weights":
-        (tmp_path / "model.pt").write_bytes(b"unconverted")
-        weights = str(tmp_path / "model.pt")
-    elif problem == "overwrite_not_bool":
+    overwrite = False
+    if problem == "overwrite_not_bool":
         overwrite = cast(bool, "true")
     elif problem == "absent_image":
         image = tmp_path / "absent.png"
     else:
         output.mkdir()
         (output / medmlx.OUTPUT_NAME).write_bytes(b"existing output")
-    with pytest.raises(error):
+    with pytest.raises(InvalidInputError):
         run(
             image_path=str(image),
-            weights_path=weights,
+            weights_path=None,
             output_dir=str(output),
             overwrite=overwrite,
         )

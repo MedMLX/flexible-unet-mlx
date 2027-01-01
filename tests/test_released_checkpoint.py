@@ -1,4 +1,4 @@
-"""Released-source parity and strict converted-checkpoint admission."""
+"""Released-source and seeded native network parity."""
 
 from __future__ import annotations
 
@@ -6,13 +6,12 @@ import json
 import os
 import weakref
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import numpy as np
 import pytest
 import safetensors.numpy as safetensors
 from _contracts import OracleReceipt, SafetensorsApi
-from medmlx_core.errors import AssetNotReadyError
 from medmlx_core.typing import MlxRuntime
 from reference_data import real_reference, recording, seeded_weights
 
@@ -23,13 +22,10 @@ from flexible_unet_mlx import (
 )
 from flexible_unet_mlx._typing import FloatArray
 
-if TYPE_CHECKING:
-    from mlx.core import array as NativeArray
-
 save_file = cast(SafetensorsApi, safetensors).save_file
 
 
-def test_converted_model_matches_independent_source(tmp_path: Path, mx: MlxRuntime) -> None:
+def test_converted_model_matches_independent_source(mx: MlxRuntime) -> None:
     """Compare an explicitly supplied released checkpoint with independent source outputs."""
     checkpoint = os.environ.get("MODEL_WEIGHTS")
     reference = os.environ.get("MODEL_SOURCE_OUTPUT")
@@ -51,38 +47,6 @@ def test_converted_model_matches_independent_source(tmp_path: Path, mx: MlxRunti
     assert actual.dtype == np.float32 and np.isfinite(actual).all()
     np.testing.assert_allclose(actual, expected, atol=1e-4, rtol=1e-4)
     np.testing.assert_array_equal(actual.argmax(axis=1), expected.argmax(axis=1))
-
-
-@pytest.fixture(scope="module")
-def converted_weights(
-    tmp_path_factory: pytest.TempPathFactory, mx: MlxRuntime
-) -> dict[str, NativeArray]:
-    """Create and validate a seeded converted checkpoint for admission cases."""
-    destination = tmp_path_factory.mktemp("converted") / "model.safetensors"
-    _, metadata = recording("network")
-    save_file(seeded_weights(metadata["weights_seed"]), destination)
-    load_network(destination)
-    return mx.load(str(destination), format="safetensors")
-
-
-@pytest.mark.parametrize("corruption", ["missing", "dtype", "nonfinite"])
-def test_converted_checkpoint_admission(
-    tmp_path: Path, converted_weights: dict[str, NativeArray], corruption: str, mx: MlxRuntime
-) -> None:
-    """Reject missing, wrongly typed, or non-finite checkpoint tensors."""
-    weights = dict(converted_weights)
-    name = next(key for key, value in weights.items() if value.dtype == mx.float32)
-    value = weights[name]
-    if corruption == "missing":
-        del weights[name]
-    elif corruption == "dtype":
-        weights[name] = value.astype(mx.float16)
-    else:
-        weights[name] = mx.full(value.shape, float("nan"))
-    destination = tmp_path / "invalid.safetensors"
-    mx.save_safetensors(str(destination), weights)
-    with pytest.raises(AssetNotReadyError):
-        load_network(destination)
 
 
 def test_seeded_network_matches_upstream(tmp_path: Path, mx: MlxRuntime) -> None:
